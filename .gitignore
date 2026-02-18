@@ -1,0 +1,19 @@
+# Dependencies
+backend/node_modules/
+backend/.env
+contract/node_modules/
+hardhat/node_modules/
+nft-diploma-frontend/node_modules/
+
+# Contract build outputs
+contract/artifacts/
+contract/cache/
+hardhat/artifacts/
+hardhat/cache/
+backend/artifacts/abi/
+
+# Env and logs
+.env
+*.log
+
+.DS_Store

@@ -1,0 +1,698 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric, fit, calc}
+
+\begin{document}
+
+\title{Design and Implementation of a Blockchain-Based University Diploma Verification System}
+
+\author{\IEEEauthorblockN{1\textsuperscript{st} Panche Ribarski}
+\IEEEauthorblockA{\textit{Faculty of Computer Science and Engineering} \\
+Skopje, Macedonia \\
+panche.ribarski@finki.ukim.mk}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Bojkikeva Anastasija}
+\IEEEauthorblockA{\textit{Faculty of Computer Science and Engineering} \\
+Skopje, Macedonia \\
+anastasija.bojkikeva@students.finki.ukim.mk}
+}
+
+\maketitle
+
+\begin{abstract}
+This paper presents an end-to-end blockchain-based diploma issuance and verification system that integrates Ethereum smart contracts, IPFS storage, and a full-stack web application. The solution aims to address diploma fraud by ensuring immutability of issuance records and enabling verifiable authenticity checks. The system leverages ERC-721 tokens for representing diplomas, stores diploma artifacts off-chain in IPFS, and uses a React-based frontend with role-based access. A backend service orchestrates deterministic artifact generation, file uploads, metadata creation, and interaction with the blockchain. Informed by recent literature, the design explicitly supports (i) QR-enabled verification flows (QR$\rightarrow$chain$\rightarrow$IPFS), (ii) issuer/lifecycle governance patterns, and (iii) structured security analysis considerations beyond basic ``immutability'' claims. The proposed design balances decentralization with usability and provides a flexible architecture suitable for academic and real-world deployment contexts.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Blockchain, Ethereum, IPFS, Smart Contracts, Diploma Verification, NFT, Decentralized Applications, QR Code
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:introduction}
+Diploma fraud poses a serious challenge for educational institutions and employers worldwide. Traditional paper diplomas and even centralized digital databases can be forged, altered, or misrepresented. Blockchain technology offers tamper-resistant recordkeeping, enabling trust-minimized verification of issued credentials when coupled with content-addressed storage for large artifacts.
+
+This work proposes a blockchain-based solution for issuing and verifying university diplomas using Ethereum and IPFS. The system represents diplomas as non-fungible tokens (NFTs), stores diploma documents in IPFS, and offers a full-stack web interface to manage issuance and verification.
+
+\textbf{Contributions.} In addition to the implemented end-to-end stack, this paper makes the following design contributions motivated by recent diploma/certificate systems literature:
+\begin{itemize}
+    \item \textbf{Dual verification modes:} a backend-assisted usability path and a trust-minimized path based solely on on-chain state and IPFS content addressing.
+    \item \textbf{Explicit QR-based verification entry point:} a concrete QR payload strategy that supports QR$\rightarrow$chain$\rightarrow$IPFS resolution (Section~\ref{sec:qr}).
+    \item \textbf{Lifecycle governance and versioning:} an index-level invariant and append-only state transitions aligned with issuer/status governance patterns in the literature (Section~\ref{sec:requirements}).
+    \item \textbf{Security framing beyond ``immutability'':} a threat-model-oriented analysis and hardening roadmap, aligned with systems that apply structured threat modeling (Section~\ref{sec:security}).
+\end{itemize}
+
+\textbf{Reproducibility.} The complete source code for the smart contract, backend, frontend, and evaluation scripts is publicly available on GitHub \cite{diploma_verifier_repo}.
+
+\section{Background and Related Work}
+\label{sec:relatedwork}
+Blockchain-based credentialing seeks to reduce diploma fraud by anchoring authenticity claims to a tamper-evident ledger,
+while preserving practical issuance and retrieval workflows for institutions. In higher education, the engineering
+challenge is not only \emph{immutability}, but also operational constraints such as role-based issuance, lifecycle control
+(validation/invalidation), efficient querying by student identifiers, and durable storage of large artifacts
+(PDF diplomas, metadata, and human-verifiable QR codes). Using Ethereum smart contracts and audited access-control
+libraries, the trust core can be reduced to a small set of role-guarded state transitions and event logs \cite{openzeppelin_docs}.
+
+\subsection{Standards-Oriented Credential Ecosystems}
+Credential-specific initiatives include Blockcerts, which defines an open standard and toolchain for issuing and verifying
+blockchain-anchored credentials \cite{blockcerts}. In parallel, the W3C Verifiable Credentials (VC) Data Model standardizes
+interoperable credential representations and presentations, enabling issuers, holders, and verifiers to exchange digitally
+signed claims with a pathway toward privacy-aware disclosure \cite{w3c_vc}. European ecosystem efforts such as the European
+Blockchain Services Infrastructure (EBSI) have also promoted VC-based credentialing guidelines for cross-border verification,
+with academic diplomas as a recurring motivating use case.\footnote{\url{https://hub.ebsi.eu/vc-framework/guidelines/verify-credentials}}
+
+\subsection{NFT/IPFS Diploma Models, QR Verification, and Governance Gaps}
+Recent work shows a converging pattern: store certificates/diplomas off-chain (often IPFS) and commit content identifiers (CIDs) or hashes on-chain, sometimes using NFT tokenization for holder-facing ownership semantics \cite{utsahawattanasuk_gspp,marcu_dnft,khati_vassileva,kumar_assets,kumawat_naik}. However, the literature is fragmented: NFT/IPFS credential models often omit rigorous threat modeling and do not fully specify QR-driven verification protocols, while QR-based Ethereum/IPFS verification flows exist without rich NFT semantics \cite{jaafar_qr,singh_qr_cost}. A separate line of work emphasizes issuer registries, revocation, and auditable status history as first-class design requirements in end-to-end DApps \cite{said_sinde,said_elimuchain}.
+
+A key implication is that a complete university-ready design must \emph{synthesize} four elements that are rarely unified in a single system: (i) NFT/IPFS credential representation, (ii) QR-enabled verifier entry points, (iii) issuer/lifecycle governance (revocation/supersession), and (iv) structured security analysis beyond qualitative claims \cite{mondong_stride,berrios_bacip,berrios_zkbarv,shidaganti_zk}.
+
+\subsection{Positioning of This Work}
+Our implementation deliberately follows a \emph{hybrid} model: the blockchain provides an auditable trust core for issuance
+and lifecycle events, IPFS provides content addressing for large artifacts, and a database-backed backend enables efficient
+querying, dashboards, and administrative ergonomics \cite{benet2014ipfs,mongodb_docs}. Table~\ref{tab:standards} positions
+the proposed system relative to common standards-oriented approaches, while Table~\ref{tab:closest} positions it against
+the most directly relevant research prototypes along the axes emphasized in recent surveys: NFT/token semantics, IPFS usage,
+QR-based verification, governance/lifecycle treatment, and explicit security analysis.
+
+\begin{table}[t]
+\caption{Positioning Against Common Credentialing Approaches}
+\label{tab:standards}
+\centering
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{1.55cm} >{\raggedright\arraybackslash}p{3.25cm} >{\raggedright\arraybackslash}p{2.55cm}}
+\toprule
+Approach & Core Representation and Verification & Typical Operational Properties \\
+\midrule
+This work &
+ERC-721 token + IPFS-addressed PDF/JSON; verification via backend-assisted lookup or direct on-chain/IPFS inspection &
+Strong audit trail for issuance/lifecycle; efficient query UX; hybrid dependency on backend, IPFS pinning, and optional chain \\
+Blockcerts \cite{blockcerts} &
+Blockchain-anchored certificate assertions (open standard) &
+Recipient-centric issuance and trustless verification; revocation/status via standard mechanisms \\
+W3C VC \cite{w3c_vc} &
+Signed verifiable credentials/presentations (data model) &
+High interoperability and privacy features; typically requires DID/wallet ecosystem and standardized status registries \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table*}[t]
+\caption{Closest Related Systems Along Key Axes (Token Semantics, IPFS, QR Verification, Governance, Security)}
+\label{tab:closest}
+\centering
+\footnotesize
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{>{\raggedright\arraybackslash}p{1.0cm}
+                >{\raggedright\arraybackslash}p{4.5cm}
+                >{\centering\arraybackslash}p{1.4cm}
+                >{\centering\arraybackslash}p{1.2cm}
+                >{\centering\arraybackslash}p{1.2cm}
+                >{\centering\arraybackslash}p{1.6cm}
+                >{\centering\arraybackslash}p{1.6cm}}
+\toprule
+Ref & Focus (as summarized in the related-work synthesis) & NFT / Tokenized & IPFS & QR & Governance (issuer/status) & Explicit security analysis \\
+\midrule
+\cite{utsahawattanasuk_gspp} & NFT-based verification of academic credentials (institutional case study) & Yes & Yes & -- & Limited & Qualitative \\
+\cite{marcu_dnft} & Dynamic NFTs (dNFTs) for evolving learner records + IPFS + encryption & Yes (dynamic) & Yes & -- & Limited & High-level \\
+\cite{khati_vassileva} & Student certificate sharing; NFTs + IPFS/Pinata; dashboards and MetaMask UX & Yes & Yes & -- & Limited & Qualitative \\
+\cite{said_sinde} & Certificate verification DApp emphasizing issuer registry, status flags, and deterministic artifacts & Not NFT-specified & Yes & -- & Strong & Qualitative \\
+\cite{said_elimuchain} & National-scale one-stop verification portal (multi-issuer governance) & Not NFT-specified & Yes & -- & Strong & Qualitative \\
+\cite{jaafar_qr} & Ethereum + IPFS certificate verification with explicit QR-based verification & Not NFT-specified & Yes & Yes & Limited & Limited \\
+\cite{singh_qr_cost} & QR-based certificate management on Ethereum+IPFS with cost analysis & Not NFT-specified & Yes & Yes & Limited & Limited \\
+\cite{mondong_stride} & Diploma verification DApp with STRIDE threat modeling and OWASP ZAP web assessment & Not NFT-specified & Yes & -- & Limited & Yes (STRIDE/ZAP) \\
+\cite{attiaoui_aes} & Diploma management with AES-encrypted PDFs on IPFS and Ethereum commitments & Not NFT-specified & Yes & -- & Limited & Security-focused (crypto), limited threat model \\
+\cite{berrios_zkbarv} & ZK- and DID-based academic record verification (privacy-preserving, zkEVM) & Not NFT-centric & Yes & -- & Protocol-level & Yes (privacy/security framing) \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\section{System Requirements and Design Goals}
+\label{sec:requirements}
+The implemented system is designed around the following functional and non-functional requirements.
+
+\subsection{Functional Requirements}
+\begin{enumerate}
+    \item \textbf{Issuance:} authorized personnel can create a new diploma and assign ownership to a student wallet.
+    \item \textbf{Verification:} third parties can verify authenticity and status by token ID or student index.
+    \item \textbf{Dual Verification Modes:} verification must support (i) a backend-assisted lookup for usability and (ii) a trust-minimized mode that can be performed using only on-chain state and IPFS artifacts.
+    \item \textbf{Lifecycle Control:} administrators can invalidate or re-validate diplomas.
+    \item \textbf{Versioning by Index:} issuing a newer diploma for the same student index must invalidate the previous active one.
+    \item \textbf{Role Management:} access to sensitive actions must be role-constrained.
+    \item \textbf{Append-Only Administration:} diploma records are not physically removed; changes are represented by explicit state transitions (e.g., valid/invalid/archived) to preserve audit trails.
+    \item \textbf{Deterministic Artifacts:} diploma PDFs and metadata used for IPFS commitments should be generated deterministically to ensure the committed CID is stable across recomputation, aligning with best practices highlighted in end-to-end IPFS-backed systems \cite{said_sinde,attiaoui_aes}.
+\end{enumerate}
+
+\subsection{Design Goals}
+\begin{enumerate}
+    \item \textbf{Auditability:} important actions must be captured as immutable ledger events when blockchain mode is enabled.
+    \item \textbf{Consistency:} when blockchain mode is enabled for a diploma, the on-chain lifecycle state is treated as authoritative and the backend acts as an index and cache.
+    \item \textbf{Pragmatic Throughput:} file storage and flexible querying should remain off-chain.
+    \item \textbf{Deployment Flexibility:} backend can run with blockchain integration enabled or disabled through environment configuration.
+    \item \textbf{Separation of Concerns:} contract handles minimal trust core; backend handles orchestration and storage; frontend handles user interaction and role-aware navigation.
+    \item \textbf{Verifier Entry-Point UX:} the system should support QR-driven verification flows (QR$\rightarrow$chain$\rightarrow$IPFS) as an ergonomically strong verifier path shown in recent Ethereum/IPFS certificate systems \cite{jaafar_qr,singh_qr_cost}.
+\end{enumerate}
+
+\subsection{Operational Assumptions}
+The current implementation assumes:
+\begin{enumerate}
+    \item a trusted university-operated backend for privileged API calls;
+    \item availability of a reachable Ethereum node for blockchain-enabled mode;
+    \item IPFS pinning credentials managed by the institution;
+    \item wallet ownership as the principal identity anchor for student-facing retrieval.
+\end{enumerate}
+These assumptions are realistic for pilot deployments, but stronger cryptographic enforcement and policy controls are required for production (Section~\ref{sec:security} and Section~\ref{sec:discussion}).
+
+\section{Overall Architecture}
+\label{sec:architecture}
+The system follows a modular architecture integrating blockchain and web technologies. The main components are:
+\begin{itemize}
+    \item \textbf{Smart Contract Layer:} deployed on Ethereum, manages diploma token issuance and status.
+    \item \textbf{IPFS Storage Layer:} stores diploma PDFs and metadata off-chain.
+    \item \textbf{Backend Layer:} Node.js/Express server orchestrating uploads, deterministic artifact generation, blockchain calls, and database persistence.
+    \item \textbf{Frontend Layer:} React application for user interaction and diploma verification.
+\end{itemize}
+
+\subsection{Component Interaction}
+Fig.~\ref{fig:architecture} illustrates the high-level architecture and component interactions.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+    font=\footnotesize,
+    node distance=7mm and 10mm,
+    >=Latex,
+    box/.style={draw, rounded corners, align=center, inner sep=6pt, minimum width=27mm, minimum height=10mm},
+    bigbox/.style={draw, rounded corners, align=center, inner sep=8pt, minimum width=34mm, minimum height=12mm},
+    datastore/.style={draw, cylinder, shape border rotate=90, aspect=0.25,
+                      align=center, inner sep=6pt, minimum height=12mm, minimum width=18mm},
+    % IPFS as a normal box (no cloud shape)
+    ipfsbox/.style={draw, rounded corners, align=center, inner sep=6pt, minimum width=30mm, minimum height=10mm},
+    arrow/.style={->, line width=0.4pt},
+    darrow/.style={->, dashed, line width=0.4pt},
+    lab/.style={midway, fill=white, inner sep=1.2pt, align=center}
+]
+
+% --- Users / roles (left) ---
+\node[box] (admin) {Admin};
+\node[box, below=of admin] (ss) {Student\\Service};
+\node[box, below=of ss] (student) {Student};
+\node[box, below=of student] (verifier) {Verifier\\(QR scan)};
+
+\node[draw, rounded corners, inner sep=6pt, fit=(admin)(ss)(student)(verifier),
+      label={[font=\footnotesize]above:Users / Roles}] (usersfit) {};
+
+% --- Frontend / Backend (center) ---
+\node[bigbox, right=18mm of ss] (frontend) {React Frontend\\(Web App)};
+\node[bigbox, right=14mm of frontend] (backend) {Node.js / Express\\Backend API\\\& Orchestrator};
+
+% --- Off-chain storage (bottom/center-right) ---
+\node[datastore, below=16mm of backend] (db) {MongoDB\\Database};
+\node[ipfsbox, right=15mm of backend] (ipfs) {IPFS\\(Pinning + Gateway)};
+
+% --- Blockchain (top/right) ---
+\node[box, above=12mm of backend, minimum width=33mm] (rpc) {Ethereum RPC\\(Node / Provider)};
+\node[box, right=15mm of rpc, minimum width=33mm] (chain) {Ethereum Network\\Smart Contract\\(ERC-721)};
+
+% --- Main (backend-assisted) flows (solid) ---
+\draw[arrow] (admin.east) -- (frontend.west) node[lab, above] {UI};
+\draw[arrow] (ss.east) -- (frontend.west) node[lab, above] {UI};
+\draw[arrow] (student.east) -- (frontend.west) node[lab, above] {UI};
+\draw[arrow] (verifier.east) -- (frontend.west) node[lab, above] {UI};
+
+\draw[arrow] (frontend) -- (backend) node[lab, above] {HTTPS / REST};
+
+\draw[arrow] (backend) -- (db) node[lab, right] {read/write};
+\draw[arrow] (backend) -- (ipfs) node[lab, above] {pin PDF/QR/metadata\\\ensuremath{\rightarrow} CIDs};
+
+\draw[arrow] (backend) -- (rpc) node[lab, right] {tx + reads};
+\draw[arrow] (rpc) -- (chain) node[lab, above] {JSON-RPC};
+
+% --- Trust-minimized verification path (dashed) ---
+\draw[darrow] (verifier.east) to[bend left=10] node[lab, above] {read tokenURI / status} (chain.west);
+\draw[darrow] (verifier.east) to[bend right=12] node[lab, below] {fetch metadata/PDF by CID} (ipfs.west);
+
+% Optional: advanced users can cross-check directly (dashed)
+\draw[darrow] (frontend.north east) to[bend left=15] node[lab, above] {optional read} (chain.west);
+\draw[darrow] (frontend.east) to[bend right=10] node[lab, below] {optional fetch} (ipfs.west);
+
+% --- Visual grouping for “Core services” ---
+\node[draw, rounded corners, inner sep=7pt,
+      fit=(frontend)(backend)(db)(rpc),
+      label={[font=\footnotesize]above:Institution-operated services (prototype)}] (instfit) {};
+
+% --- Legend ---
+\node[
+  draw, rounded corners,
+  inner sep=5pt,
+  align=left,
+  anchor=north west
+] (legend) at ([yshift=-18mm]ipfs.south west) {%
+\begin{tabular}{@{}l@{}}
+\textbf{Legend}\\
+\raisebox{0.8pt}{\tikz{\draw[->, line width=0.4pt] (0,0)--(0.55,0);}} \; backend-assisted flow\\
+\raisebox{0.8pt}{\tikz{\draw[->, dashed, line width=0.4pt] (0,0)--(0.55,0);}} \; trust-minimized check
+\end{tabular}
+};
+
+\end{tikzpicture}
+\caption{Overall system architecture showing interaction between frontend, backend, blockchain, IPFS, and database.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Data and Identifier Strategy}
+The backend persists diploma records with a local \texttt{tokenId} and optionally an on-chain ERC-721 \texttt{chainTokenId}.
+The student \texttt{index} is treated as the versioning key: at most one diploma is \emph{valid} per index at a time.
+For blockchain-enabled diplomas, the contract is the source of truth for lifecycle state; the backend caches and indexes records
+for efficient retrieval and auditing.
+
+\begin{table}[t]
+\caption{Identifier and Artifact Notation}
+\label{tab:notation}
+\centering
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{1.9cm} >{\raggedright\arraybackslash}p{5.2cm}}
+\toprule
+Symbol & Meaning \\
+\midrule
+\texttt{index} & Student index used for institution-side lookup and versioning (only one diploma is \emph{valid} per index). \\
+\texttt{tokenId} & Local diploma identifier in the backend database and API. \\
+\texttt{chainTokenId} & ERC-721 token identifier on Ethereum when blockchain mode is enabled for a diploma. \\
+\texttt{CID\_pdf} & IPFS content identifier (CID) of the diploma PDF. \\
+\texttt{CID\_meta} & IPFS CID of the metadata JSON referenced by \texttt{tokenURI(chainTokenId)}. \\
+\texttt{CID\_qr} & IPFS CID of the QR image embedded/associated with the diploma. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Role-to-Action Responsibility Matrix}
+\label{tab:roles}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+Action & Admin & Student Service & Student \\
+\midrule
+Issue Diploma & \checkmark & \checkmark &  \\
+Validate Diploma & \checkmark &  &  \\
+Invalidate Diploma & \checkmark &  &  \\
+View Own Diploma &  &  & \checkmark \\
+Verify Diploma & \checkmark & \checkmark & \checkmark \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{QR Payload and Resolution Strategy}
+\label{sec:qr}
+Recent Ethereum/IPFS certificate systems show that QR codes are an effective verifier entry point, but the QR payload and resolution logic are often underspecified \cite{jaafar_qr,singh_qr_cost}. To make the trust model explicit, we treat the QR code as a \emph{pointer} rather than a trust anchor: all trust derives from a canonical contract address, the on-chain \texttt{tokenURI} commitment, and recomputation of IPFS content addressing.
+
+In the proposed implementation, the QR code encodes the minimal tuple needed to resolve the credential:
+\[
+\begin{aligned}
+\texttt{QR} &= (\texttt{chainId}, \texttt{contractAddress},\\
+              &\qquad \texttt{chainTokenId}, \texttt{version})
+\end{aligned}
+\]
+Optionally, the QR may include \texttt{CID\_meta} as an optimization; however, verifiers should still read \texttt{tokenURI(chainTokenId)} from the contract and treat it as authoritative. This design aligns with the principle that QR provides usability, while integrity is enforced by chain commitments and IPFS CIDs.
+
+\subsection{Main Workflows}
+Table~\ref{tab:roles} maps application-level responsibilities to privileged actions, and the implementation enforces these constraints
+via a combination of frontend route guards, backend role responses, and contract role restrictions.
+
+\textbf{Issuance flow:}
+\begin{enumerate}
+    \item Student service uploads a diploma PDF and enters identity and academic fields.
+    \item Backend generates artifacts deterministically where applicable (PDF rendering options, metadata canonicalization), then pins the PDF and generated QR image to IPFS, constructs metadata JSON, and pins metadata to IPFS.
+    \item Backend persists an append-only diploma record in MongoDB, including IPFS CIDs and lifecycle status.
+    \item When blockchain mode is enabled, backend submits a contract transaction to mint the diploma token and stores the resulting
+          on-chain \texttt{tokenId} and transaction hash.
+\end{enumerate}
+
+\textbf{Verification flow (backend-assisted):}
+\begin{enumerate}
+    \item Verifier searches by token ID, student index, or wallet address.
+    \item Backend returns matching records, including lifecycle status and gateway URLs for the PDF/metadata/QR artifacts.
+    \item Frontend presents the validity outcome and diploma details, and optionally deep-links to IPFS artifacts.
+\end{enumerate}
+
+\textbf{Verification flow (trust-minimized, chain + IPFS only):}
+\begin{enumerate}
+    \item Verifier scans the QR code to obtain (\texttt{chainId}, \texttt{contractAddress}, \texttt{chainTokenId}).
+    \item Verifier reads \texttt{tokenURI(chainTokenId)} from the deployed contract and retrieves the metadata JSON from IPFS.
+    \item Verifier checks that the metadata includes the expected CIDs (PDF/QR/metadata self-reference) and that the fetched content matches
+          the returned CID (content addressing).
+    \item Verifier reads the current on-chain lifecycle state (valid/invalid) and inspects emitted events for issuance and status changes.
+\end{enumerate}
+The trust-minimized path removes reliance on backend correctness and is suitable when public verification must not depend on institutional infrastructure.
+
+\textbf{Admin lifecycle flow (single source of truth when chain-enabled):}
+\begin{enumerate}
+    \item Admin requests validation/invalidation for a target diploma.
+    \item If the diploma is chain-enabled (has an on-chain \texttt{tokenId}), backend submits the corresponding on-chain transaction first and
+          treats the chain state as authoritative.
+    \item Backend updates the MongoDB record from the transaction receipt (hash, block number) and applies the index-level invariant by invalidating
+          peer diplomas for the same student index.
+    \item If the diploma is not chain-enabled, backend applies the lifecycle change locally, preserving an append-only audit trail.
+\end{enumerate}
+
+\section{Smart Contract Layer}
+\label{sec:contract}
+The smart contract is implemented in Solidity and deployed on Ethereum. It represents diplomas as ERC-721 tokens and stores minimal metadata references. The contract leverages OpenZeppelin libraries for standard ERC-721 functionality and access control \cite{openzeppelin_docs}.
+
+\subsection{Core Functions}
+The contract exposes:
+\begin{itemize}
+    \item \texttt{issueDiploma(...)} for minting and assigning diplomas.
+    \item \texttt{invalidateDiploma(...)} and \texttt{validateDiploma(...)} for lifecycle control.
+    \item role management functions \texttt{grantRoleWithLog(...)} and \texttt{revokeRoleWithLog(...)}.
+\end{itemize}
+
+\subsection{Security Controls}
+The contract restricts issuance and lifecycle updates to privileged roles and emits events for state changes. Input validation checks prevent empty fields and invalid addresses during issuance. Following governance patterns emphasized in non-NFT end-to-end systems, lifecycle changes are modeled as explicit state transitions rather than deletion, preserving a durable audit trail \cite{said_sinde,said_elimuchain}.
+
+\section{Backend Layer}
+\label{sec:backend}
+The backend is implemented using Node.js and Express. It provides orchestration logic for IPFS uploads, contract interactions, deterministic artifact generation, and database persistence. MongoDB is used to store diploma records and support query-based retrieval \cite{mongodb_docs}.
+
+\subsection{API Surface}
+The backend exposes REST endpoints under \texttt{/api/diplomas}. Table~\ref{tab:api} summarizes principal diploma operations.
+In line with the append-only requirement, the API avoids physical deletion of records; instead, records can be archived (soft-archived)
+while preserving IPFS artifacts and audit traces.
+
+\begin{table}[t]
+\caption{Main Diploma API Endpoints}
+\label{tab:api}
+\centering
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.6cm} >{\raggedright\arraybackslash}p{3.5cm} >{\raggedright\arraybackslash}p{3.3cm}}
+\toprule
+Method & Path & Purpose \\
+\midrule
+POST & \texttt{/create} & Upload PDF, generate QR, pin metadata, create diploma, optional on-chain mint \\
+GET & \texttt{/} & List all diplomas \\
+GET & \texttt{/by-index/:index} & Retrieve diploma history by student index \\
+GET & \texttt{/valid-by-index/:index} & Retrieve currently valid diploma by index \\
+GET & \texttt{/by-address/:address} & Retrieve diplomas assigned to wallet \\
+GET & \texttt{/:tokenId} & Retrieve diploma by local token ID \\
+POST & \texttt{/validate} & Mark diploma valid and invalidate peers by index \\
+POST & \texttt{/invalidate} & Mark diploma invalid, optional chain propagation \\
+POST & \texttt{/archive} & Archive diploma record (soft-archive) while preserving history and artifacts \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Persistence Model}
+Diploma records are stored in MongoDB with fields including:
+\begin{itemize}
+    \item student identity and index
+    \item IPFS CID references for diploma PDF, QR image, and metadata JSON
+    \item lifecycle status flags (valid/invalid/archived)
+    \item blockchain transaction hashes and on-chain token IDs when applicable
+\end{itemize}
+
+\textbf{Privacy note:} for academic prototyping and demonstration, the schema may include personally identifiable information (PII)
+required to illustrate end-to-end credential issuance. A production deployment would minimize PII exposure and follow applicable
+regulations through data minimization, encryption, and policy-driven disclosure; this is discussed further in Section~\ref{sec:discussion}. Privacy-preserving directions (DIDs, ZKPs, and interoperability protocols) are discussed in Section~\ref{sec:discussion} with pointers to recent frameworks \cite{berrios_bacip,berrios_zkbarv,shidaganti_zk}.
+
+\subsection{Consistency and Source-of-Truth Policy}
+When blockchain mode is enabled and a diploma has been minted on-chain, the contract lifecycle state is treated as the
+authoritative source of truth for validity. The backend persists the transaction hash and block number returned by the
+issuer transaction and uses these values to reconcile status after failures (e.g., node outages, timeouts, or reverted
+transactions). In this mode, the backend functions as a query index and orchestration layer rather than an independent
+authority: a verifier can always cross-check the lifecycle state directly on-chain.
+
+When blockchain mode is disabled, or when a diploma was issued without an on-chain token, the backend record is treated as
+authoritative for lifecycle status. Robust deployments should implement an outbox/retry mechanism and periodic reconciliation
+that compares stored transaction receipts with on-chain state to prevent long-lived divergence after partial failures.
+
+\subsection{Storage and Off-Chain Artifact Pipeline}
+Because PDFs and QR images are large, the backend pins artifacts to IPFS and only stores their CIDs on-chain and in the database \cite{benet2014ipfs}. This enables content addressing and integrity guarantees without burdening the blockchain with large storage costs. Literature also emphasizes that deterministic artifact generation strengthens the CID$\leftrightarrow$on-chain commitment by preventing accidental CID drift across re-exports or re-renders \cite{said_sinde,attiaoui_aes}.
+
+\section{Frontend Layer}
+\label{sec:frontend}
+The frontend is built using React and provides a role-aware interface for students, student service staff, and administrators.
+
+\subsection{User-Facing Views}
+The application includes:
+\begin{itemize}
+    \item \textbf{Verify Diploma:} public lookup by student index or token ID with explicit validity status; advanced users can also follow a trust-minimized path by inspecting on-chain state and IPFS metadata directly. QR scanning can be used as the primary entry point for this flow (Section~\ref{sec:qr}).
+    \item \textbf{Student Dashboard:} view diplomas assigned to wallet address.
+    \item \textbf{Admin Dashboard:} list all diplomas and execute validate/invalidate/archive actions.
+    \item \textbf{Student Service Issuance:} form-based upload and issuance workflow.
+\end{itemize}
+
+\subsection{Role-Based Navigation}
+Role status is retrieved from the backend, and the frontend enforces conditional routing to ensure users only access permitted views.
+
+\section{Security and Reliability Analysis}
+\label{sec:security}
+\subsection{Threat Model}
+The primary threat classes considered in this architecture are:
+\begin{enumerate}
+    \item \textbf{Unauthorized issuance or status change:} attacker attempts to mint, invalidate, or validate without required role.
+    \item \textbf{Document tampering:} attacker substitutes diploma PDF or metadata after issuance.
+    \item \textbf{Privilege escalation through API misuse:} attacker calls administrative endpoints directly or forges role state.
+    \item \textbf{State divergence:} backend and blockchain states become inconsistent due to partial failures.
+    \item \textbf{Issuer key compromise:} theft of the university signing key enables fraudulent issuance or status manipulation.
+    \item \textbf{Holder key loss/compromise:} student wallet loss or compromise affects access to wallet-bound records.
+    \item \textbf{Phishing and verifier deception:} users are directed to fake verification pages or malicious gateways.
+    \item \textbf{Storage availability risk:} IPFS artifacts become unavailable due to insufficient pinning or gateway outages.
+\end{enumerate}
+
+\subsection{Implemented Controls}
+Security-relevant controls include:
+\begin{enumerate}
+    \item contract-level access restrictions on issuance and lifecycle actions (role-guarded functions);
+    \item strict non-empty and range validation in contract issuance;
+    \item backend-side PDF type/size validation and input normalization for wallet addresses;
+    \item immutable event logs for on-chain role and lifecycle transitions;
+    \item append-only backend records (no physical deletes) to preserve operational auditability.
+\end{enumerate}
+
+\subsection{STRIDE-Informed Coverage and Literature Alignment}
+Structured threat modeling has been explicitly applied in recent diploma verification systems that integrate blockchain and IPFS, demonstrating the feasibility of moving beyond qualitative ``tamper-proof'' claims \cite{mondong_stride}. Inspired by this direction, Table~\ref{tab:stride} maps STRIDE categories to concrete threats in the proposed architecture and the controls/hardening actions that address them.
+
+\begin{table}[t]
+\caption{STRIDE-Informed Threat Coverage (Representative Examples)}
+\label{tab:stride}
+\centering
+\footnotesize
+\begin{tabular}{>{\raggedright\arraybackslash}p{1.0cm} >{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{2.9cm}}
+\toprule
+Cat. & Example threat in this system & Primary mitigation/control \\
+\midrule
+S & Fake issuer/backend identity & Role-guarded contract functions; backend authn/authz roadmap (Section~\ref{sec:hardening}) \\
+T & Replace PDF/metadata after issuance & IPFS CID commitments; verifier recomputes CID; deterministic generation \cite{said_sinde,attiaoui_aes} \\
+R & Dispute issuance/status change & On-chain events + tx hashes; append-only DB history \\
+I & Expose PII via public metadata & Minimize on-chain PII; encrypt off-chain artifacts; VC/DID/ZK roadmap \cite{berrios_zkbarv} \\
+D & Gateway or RPC outage & Multi-pinning and monitoring; optional direct IPFS; reconciliation worker \\
+E & Call admin endpoints without privilege & Signed requests + server-side authorization; least-privilege roles \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Observed Risks and Hardening Roadmap}
+\label{sec:hardening}
+Code inspection and operational reasoning identify several production hardening priorities. We distinguish between improvements that are \emph{easy to implement within the current architecture} and those that are \emph{future work} requiring broader ecosystem assumptions or architectural changes.
+
+\subsubsection{Near-Term Hardening (Low Architectural Impact)}
+\begin{enumerate}
+    \item \textbf{Request authentication:} privileged backend actions should be protected by signed requests (e.g., wallet signature challenge) and server-side authorization, not only by UI role guards.
+    \item \textbf{Chain write reliability:} off-chain and on-chain writes are not an atomic transaction, so retry/outbox patterns and reconciliation workers are required after chain failures.
+    \item \textbf{Key management hygiene:} private key custody via environment variables should be replaced with institutional signer infrastructure (HSM/KMS, multisig operational policy, or managed custody).
+    \item \textbf{Verifier UX hardening:} use strict domain controls, QR codes that encode canonical verification pointers (Section~\ref{sec:qr}), and clear warnings when using third-party gateways.
+    \item \textbf{IPFS redundancy:} pin artifacts to multiple pinning providers or institutional nodes, and monitor availability.
+\end{enumerate}
+
+\subsubsection{Future Work (Broader Design Evolution)}
+\begin{enumerate}
+    \item \textbf{Privacy-preserving credential formats:} migrating identity and transcript fields toward selective-disclosure credential formats (e.g., VC/DID ecosystems) reduces PII exposure for real deployments \cite{w3c_vc,berrios_bacip,berrios_zkbarv,shidaganti_zk}.
+    \item \textbf{Recovery and re-issuance policy:} wallet loss/compromise requires institutional policy for re-issuing to a new address. This work intentionally keeps diplomas transferable to allow safe migration to a new wallet address for the same holder (Section~\ref{sec:discussion}).
+    \item \textbf{Advanced revocation registries:} standardized revocation/status lists and interoperable registries improve cross-platform verification beyond this prototype \cite{said_sinde,said_elimuchain}.
+    \item \textbf{Explicit non-transferability policies:} recent NFT-centric works often do not fully specify soulbound/non-transferable semantics; if required by policy, these semantics should be designed and evaluated explicitly rather than assumed \cite{marcu_dnft,khati_vassileva}.
+\end{enumerate}
+
+\section{Discussion and Limitations}
+\label{sec:discussion}
+The architecture demonstrates that practical diploma lifecycle management can be built with a minimal on-chain trust core and
+an operational off-chain stack. In particular, role-protected issuance and lifecycle events provide auditability, while IPFS
+content addressing and database-backed services handle large artifacts and usability-critical queries.
+
+\subsection{PII and Regulatory Considerations}
+For academic and engineering demonstration, the prototype stores rich identity and academic attributes to illustrate end-to-end
+issuance and verification, including some fields that may be personally identifiable information (PII). In particular, the
+prototype may place simplified identifying fields on-chain (e.g., a student index or name-like fields) to keep the verification
+path transparent for a reader and to demonstrate how a verifier can correlate ledger state with presented diploma metadata.
+This is acceptable only in a controlled academic setting.
+
+A real institutional deployment would follow applicable legal and policy constraints through data minimization,
+privacy-by-design, and governance: avoid unnecessary PII on-chain, encrypt or restrict access to off-chain artifacts, and expose
+only what verifiers require for a given verification purpose. Recent architectures propose DID- and ZK-based verification for
+privacy-preserving credential proofs, which can be combined with IPFS storage and on-chain commitments in future iterations \cite{berrios_bacip,berrios_zkbarv,shidaganti_zk}.
+
+\subsection{Transferability Rationale}
+Although many credential systems aim for non-transferable ``soulbound'' semantics, this implementation intentionally preserves
+ERC-721 transferability to support real-world wallet security practices. If a holder wallet is compromised or a key is rotated,
+transferring the diploma token to a new address provides a practical recovery path without requiring re-issuance. In production,
+an institution could pair this with policy controls (e.g., allow transfers only after an administrative re-verification of the
+student's identity) while keeping the on-chain asset portable for safe keeping. At the same time, the literature shows that
+token transfer semantics are often underspecified in NFT-based credential prototypes; therefore, any non-transferability claims
+should be treated as an explicit design choice and formally implemented if required \cite{marcu_dnft,khati_vassileva}.
+
+\subsection{Operational Next Steps}
+Institutional deployment requires additional steps:
+\begin{enumerate}
+    \item enforce cryptographic request authentication for privileged backend actions;
+    \item add retry and reconciliation workers for chain write failures;
+    \item formalize key management and auditing policies;
+    \item harmonize test/deployment paths so CI executes full contract-backend integration consistently;
+    \item evaluate migration toward standards interoperability for cross-platform credential exchange \cite{blockcerts,w3c_vc,berrios_bacip}.
+\end{enumerate}
+
+\subsection{Measured Gas Results}
+Gas measurements were captured from the repository test suite (\texttt{npm run test:gas}) on a local Hardhat network using the contract compiler configuration in this project (\texttt{solc 0.8.20}, optimizer enabled with 200 runs, \texttt{viaIR=true}). 
+
+\begin{table}[t]
+\caption{Measured Contract Gas Costs with Estimated Fees in ETH (Avg = 0.1 gwei, High = 0.5 gwei)}
+\label{tab:gas-results-eth}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.35cm}
+                >{\raggedleft\arraybackslash}p{1.10cm}
+                >{\raggedleft\arraybackslash}p{1.35cm}
+                >{\raggedleft\arraybackslash}p{1.35cm}}
+\toprule
+Operation & Measured Gas & Fee (ETH), Avg & Fee (ETH), High \\
+\midrule
+Deploy contract & 2,943,084 & 0.000294308 & 0.001471542 \\
+\texttt{issueDiploma} (new) & 564,120 & 0.000056412 & 0.000282060 \\
+\texttt{issueDiploma} (supersede) & 406,599 & 0.000040660 & 0.000203300 \\
+\texttt{invalidateDiploma} & 34,758 & 0.000003476 & 0.000017379 \\
+\texttt{validateDiploma} & 76,929 & 0.000007693 & 0.000038465 \\
+\texttt{grantRoleWithLog} & 53,754 & 0.000005375 & 0.000026877 \\
+\texttt{revokeRoleWithLog} & 32,318 & 0.000003232 & 0.000016159 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Tables~\ref{tab:gas-results-eth} and~\ref{tab:gas-results-usd} report estimated fees derived from measured gas $G$ using two gas-price scenarios (Avg $p{=}0.1$~gwei, High $p{=}0.5$~gwei) and an ETH/USD reference of $\$2000$ per ETH, with $\mathrm{Fee}_{\mathrm{ETH}} = G \cdot p \cdot 10^{-9}$ (since $1~\mathrm{gwei}=10^{-9}$~ETH) and $\mathrm{Fee}_{\mathrm{USD}} = \mathrm{Fee}_{\mathrm{ETH}} \cdot 2000$.
+
+\begin{table}[t]
+\caption{Measured Contract Gas Costs with Estimated Fees in USD (Avg = 0.1 gwei, High = 0.5 gwei; ETH = \textdollar 2000)}
+\label{tab:gas-results-usd}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{2.35cm}
+                >{\raggedleft\arraybackslash}p{1.10cm}
+                >{\raggedleft\arraybackslash}p{1.35cm}
+                >{\raggedleft\arraybackslash}p{1.35cm}}
+\toprule
+Operation & Measured Gas & Fee (USD), Avg & Fee (USD), High \\
+\midrule
+Deploy contract & 2,943,084 & 0.589 & 2.943 \\
+\texttt{issueDiploma} (new) & 564,120 & 0.113 & 0.564 \\
+\texttt{issueDiploma} (supersede) & 406,599 & 0.081 & 0.407 \\
+\texttt{invalidateDiploma} & 34,758 & 0.007 & 0.035 \\
+\texttt{validateDiploma} & 76,929 & 0.015 & 0.077 \\
+\texttt{grantRoleWithLog} & 53,754 & 0.011 & 0.054 \\
+\texttt{revokeRoleWithLog} & 32,318 & 0.006 & 0.032 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+These results indicate substantial headroom relative to configured gas ceilings and provide a practical baseline for detecting future regressions as contract logic evolves. Additional quantitative work can extend this with end-to-end latency and storage overhead analysis; prior QR-enabled Ethereum/IPFS cost studies remain useful reference points \cite{singh_qr_cost}.
+
+\section{Conclusion}
+\label{sec:conclusion}
+This paper presented an end-to-end case study of a blockchain-enabled university diploma system, integrating an ERC-721 smart
+contract, a database-backed backend, and an IPFS-based artifact pipeline. The system supports role-constrained issuance and
+lifecycle control, provides both backend-assisted and trust-minimized verification modes, and preserves auditability through
+append-only operational records. Motivated by recent literature, the paper also makes explicit the QR$\rightarrow$chain$\rightarrow$IPFS
+verification path, lifecycle governance patterns, and a structured security framing. Overall, the work demonstrates a deployable
+architecture that can serve as a foundation for institution-grade evolution in secure digital academic credentialing, while
+motivating future evaluation and standards-aligned privacy enhancements.
+
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{99}
+
+\bibitem{ethereum_yellowpaper}
+G. Wood, ``Ethereum: A Secure Decentralised Generalised Transaction Ledger,'' Ethereum Yellow Paper, 2014.
+
+\bibitem{benet2014ipfs}
+J. Benet, ``IPFS - Content Addressed, Versioned, P2P File System,'' arXiv preprint arXiv:1407.3561, 2014.
+
+\bibitem{openzeppelin_docs}
+OpenZeppelin, ``Contracts: OpenZeppelin Contracts Documentation,'' \url{https://docs.openzeppelin.com/contracts/}, accessed 2026.
+
+\bibitem{mongodb_docs}
+MongoDB, ``MongoDB Documentation,'' \url{https://www.mongodb.com/docs/}, accessed 2026.
+
+\bibitem{blockcerts}
+Blockcerts, ``Blockcerts - An Open Standard for Blockchain Certificates,'' \url{https://www.blockcerts.org/}, accessed 2026.
+
+\bibitem{w3c_vc}
+W3C, ``Verifiable Credentials Data Model 1.1,'' \url{https://www.w3.org/TR/vc-data-model/}, accessed 2026.
+
+\bibitem{utsahawattanasuk_gspp}
+N. Utsahawattanasuk \emph{et al.}, ``NFT-based verification of academic credentials (GSPP certificate case study),'' 2024.
+
+\bibitem{marcu_dnft}
+R. Marcu \emph{et al.}, ``Decentralized Educational Certification Platform using dynamic NFTs (dNFTs) and AI,'' 2025.
+
+\bibitem{khati_vassileva}
+A. Khati and J. Vassileva, ``Student certificate sharing system with NFT-based certificates on Ethereum,'' n.d.
+
+\bibitem{kumar_assets}
+A. Kumar \emph{et al.}, ``Decentralized storage of educational assets using NFTs and IPFS,'' n.d.
+
+\bibitem{kumawat_naik}
+S. Kumawat and R. Naik, ``NFT-based document verification and authentication framework (including educational certificates),'' n.d.
+
+\bibitem{said_sinde}
+H. Said and M. Sinde, ``Conceptual DApp for certificate verification with issuer registry, status flags, and deterministic documents (Tanzanian context),'' n.d.
+
+\bibitem{said_elimuchain}
+H. Said \emph{et al.}, ``ElimuChain: National one-stop verification portal on BSC with IPFS and multi-issuer governance,'' 2024.
+
+\bibitem{mondong_stride}
+M. Mondong \emph{et al.}, ``Digital diploma verification system with STRIDE threat modeling and OWASP ZAP assessment (blockchain + Pinata IPFS),'' 2024.
+
+\bibitem{jaafar_qr}
+A. Jaafar \emph{et al.}, ``Ethereum + IPFS certificate verification with QR-code support (Ropsten),'' 2024.
+
+\bibitem{singh_qr_cost}
+S. Singh \emph{et al.}, ``QR code-based verification for student certificate management integrating IPFS and Ethereum with cost analysis,'' 2024.
+
+\bibitem{attiaoui_aes}
+A. Attiaoui \emph{et al.}, ``University diploma management with AES-encrypted PDFs on IPFS and Ethereum commitments,'' 2024.
+
+\bibitem{berrios_bacip}
+J. A. Berrios Moya, ``Blockchain Academic Credential Interoperability Protocol (BACIP),'' arXiv, 2024.
+
+\bibitem{berrios_zkbarv}
+J. A. Berrios Moya \emph{et al.}, ``ZKBAR-V: Zero-Knowledge Proof-enabled Academic Record Verification System (zkEVM, DIDs, dual blockchain, IPFS),'' 2025.
+
+\bibitem{shidaganti_zk}
+S. Shidaganti \emph{et al.}, ``BACIP-like privacy-preserving framework using ZKPs (Circom/SnarkJS) and AES-encrypted IPFS storage,'' 2025.
+
+\bibitem{razzaq_biometrics}
+A. Razzaq, ``Security-centric certificate verification combining hashing, signatures, biometrics, encryption, and IPFS,'' n.d.
+
+\bibitem{harika_ecc_aes}
+Harika, ``Decentralized certificate management with IPFS and ECC+AES confidentiality mechanisms,'' 2025.
+
+\bibitem{diploma_verifier_repo}
+P. Ribarski, A. Bojkikeva, ``diploma-verifier: Blockchain-based university diploma verification system (source code repository),'' GitHub repository. [Online]. Available: \url{https://github.com/pancer/diploma-verifier}. Accessed: Feb. 18, 2026.
+
+\end{thebibliography}
+
+\end{document}

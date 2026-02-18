@@ -1,0 +1,20 @@
+{
+  "name": "university-diploma-contract-tests",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "hardhat test",
+    "test:gas": "hardhat test test/UniversityDiplomaSystem.gas.test.js",
+    "compile": "hardhat compile && npm run sync:backend-abi",
+    "sync:backend-abi": "node scripts/sync-backend-abi.js",
+    "node": "hardhat node",
+    "deploy:local": "hardhat run scripts/deploy-local.js --network localhost && npm run sync:backend-abi"
+  },
+  "devDependencies": {
+    "@nomiclabs/hardhat-ethers": "^2.2.3",
+    "@openzeppelin/contracts": "^4.9.6",
+    "chai": "^4.4.1",
+    "ethers": "^5.7.2",
+    "hardhat": "^2.22.17"
+  }
+}
